@@ -38,45 +38,6 @@ function writeUsers(users) {
   fs.writeFileSync(USERS_FILE, `${JSON.stringify(users, null, 2)}\n`);
 }
 
-function tokenEncryptionKey() {
-  return crypto
-    .createHash("sha256")
-    .update(`${APP_SECRET}:${ADMIN_TOKEN}`)
-    .digest();
-}
-
-function encryptToken(token) {
-  if (!token) return null;
-
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", tokenEncryptionKey(), iv);
-  const encrypted = Buffer.concat([cipher.update(String(token), "utf8"), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-
-  return {
-    alg: "aes-256-gcm",
-    iv: iv.toString("base64url"),
-    authTag: authTag.toString("base64url"),
-    value: encrypted.toString("base64url")
-  };
-}
-
-function decryptToken(encryptedToken) {
-  if (!encryptedToken || encryptedToken.alg !== "aes-256-gcm") return null;
-
-  const decipher = crypto.createDecipheriv(
-    "aes-256-gcm",
-    tokenEncryptionKey(),
-    Buffer.from(encryptedToken.iv, "base64url")
-  );
-  decipher.setAuthTag(Buffer.from(encryptedToken.authTag, "base64url"));
-
-  return Buffer.concat([
-    decipher.update(Buffer.from(encryptedToken.value, "base64url")),
-    decipher.final()
-  ]).toString("utf8");
-}
-
 function publicBaseUrl(req) {
   const configured = process.env.PUBLIC_BASE_URL;
   if (configured) return configured.replace(/\/$/, "");
@@ -135,7 +96,7 @@ function renderPage(title, body) {
 }
 
 function requireConfig(res) {
-  if (APP_KEY && APP_SECRET && REDIRECT_URI && ADMIN_TOKEN) return true;
+  if (APP_KEY && APP_SECRET && REDIRECT_URI) return true;
   res.status(500).send(renderPage("应用未配置", `
     <section class="panel">
       <h1>应用暂未配置完成</h1>
@@ -239,7 +200,6 @@ app.get("/auth/weibo/callback", async (req, res) => {
     const existingIndex = users.findIndex((user) => String(user.uid) === String(tokenBody.uid));
     const record = {
       uid: String(tokenBody.uid),
-      token: encryptToken(tokenBody.access_token),
       expiresIn: tokenBody.expires_in,
       remindIn: tokenBody.remind_in,
       updatedAt: now,
@@ -254,7 +214,10 @@ app.get("/auth/weibo/callback", async (req, res) => {
       <section class="panel success">
         <p class="eyebrow">Authorized</p>
         <h1>授权成功</h1>
-        <p>感谢完成 Extractor 的微博授权。你现在可以关闭此页面。</p>
+        <p>本次授权的 OpenAPI access token 如下。复制后即可用于测试接口。</p>
+        <label class="token-label" for="access-token">access_token</label>
+        <textarea id="access-token" class="token-box" readonly>${escapeHtml(tokenBody.access_token)}</textarea>
+        <p class="meta">uid: ${escapeHtml(tokenBody.uid)} · expires_in: ${escapeHtml(tokenBody.expires_in)}</p>
       </section>
     `));
   } catch (error) {
@@ -284,35 +247,11 @@ app.get("/api/stats", (req, res) => {
   });
 });
 
-app.get("/api/tokens", (req, res) => {
-  if (!ADMIN_TOKEN || req.get("authorization") !== `Bearer ${ADMIN_TOKEN}`) {
-    res.status(401).json({ error: "unauthorized" });
-    return;
-  }
-
-  try {
-    const users = readUsers();
-    res.json({
-      tokens: users.map((user) => ({
-        uid: user.uid,
-        accessToken: decryptToken(user.token),
-        expiresIn: user.expiresIn,
-        remindIn: user.remindIn,
-        firstAuthorizedAt: user.firstAuthorizedAt,
-        updatedAt: user.updatedAt
-      }))
-    });
-  } catch {
-    res.status(500).json({ error: "failed_to_decrypt_tokens" });
-  }
-});
-
 app.get("/privacy", (req, res) => {
   res.send(renderPage("隐私政策", `
     <section class="panel doc">
       <h1>隐私政策</h1>
-      <p>Extractor 仅用于完成微博开放平台授权登记。应用会保存微博授权返回的 uid、access_token、过期时间和授权时间，用于统计授权用户数量及后续开放平台能力申请。</p>
-      <p>access_token 会以加密形式保存在服务器，用于应用获得开放平台接口权限后进行接口调用。请勿在非必要场景下公开或分享授权结果。</p>
+      <p>Extractor 仅用于完成微博开放平台授权登记。应用会保存微博授权返回的 uid、过期时间和授权时间，用于统计授权用户数量及后续开放平台能力申请。</p>
       <p>应用不会主动发布微博、评论、点赞、私信或修改用户资料。除微博开放平台授权流程所需信息外，应用不收集额外个人资料。</p>
       <p>如需撤销授权，请在微博账号的应用授权管理中取消对 Extractor 的授权。</p>
       <a class="text-link" href="/">返回首页</a>
