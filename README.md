@@ -3,7 +3,7 @@
 一个最小微博 OAuth 授权网页应用。它只做三件事：
 
 - 引导用户进入微博授权页
-- 在回调时换取授权结果并保存 uid 与授权时间
+- 在回调时换取授权结果，并加密保存 uid、access token 与授权时间
 - 通过受保护接口查看授权用户数量
 
 ## 本地运行
@@ -48,6 +48,29 @@ curl.exe -H "Authorization: Bearer 你的_ADMIN_TOKEN" https://你的域名/api/
 {
   "authorizedUsers": 12,
   "latestAuthorizedAt": "2026-06-10T10:00:00.000Z"
+}
+```
+
+## 导出 OpenAPI access token
+
+```powershell
+curl.exe -H "Authorization: Bearer 你的_ADMIN_TOKEN" https://你的域名/api/tokens
+```
+
+返回示例：
+
+```json
+{
+  "tokens": [
+    {
+      "uid": "123456",
+      "accessToken": "2.00xxxxxxxx",
+      "expiresIn": 157679999,
+      "remindIn": "157679999",
+      "firstAuthorizedAt": "2026-06-10T10:00:00.000Z",
+      "updatedAt": "2026-06-10T10:00:00.000Z"
+    }
+  ]
 }
 ```
 
